@@ -37,6 +37,7 @@ use tracing::{debug, info, trace, warn};
 use crate::{
     api::{impls::auth::TRAFFIC_ACCESS_TOKEN_HEADER, ApiImpl},
     cfg::ConfigManager,
+    operation_scheduler::OperationPermit,
     orchestrator::{
         NewTimeout, OrchestratorError, ProxyLookupResult, ProxyTarget, SandboxMetadata,
         SandboxState,
@@ -312,6 +313,29 @@ async fn proxy_request(
 ) -> Response<Body> {
     let is_websocket_request = is_websocket_upgrade_request(request.headers());
     let (parts, body) = request.into_parts();
+    let sandbox_id = parse_sandbox_id_header(&parts.headers)
+        .ok()
+        .map(|sandbox_id| sandbox_id.to_string());
+    let operation_permit = if is_websocket_request {
+        None
+    } else {
+        match api_impl
+            .operation_scheduler()
+            .acquire(&parts.method, &forward_path, sandbox_id.as_deref())
+            .await
+        {
+            Ok(permit) => Some(permit),
+            Err(error) => {
+                warn!(%error, method = %parts.method, path = %forward_path, "sandbox operation admission failed");
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [(header::RETRY_AFTER, "5")],
+                    "sandbox operation queue is full; retry later",
+                )
+                    .into_response();
+            }
+        }
+    };
     let resolved =
         match resolve_proxy_request(api_impl, &forward_path, &parts, is_websocket_request).await {
             Ok(resolved) => resolved,
@@ -322,7 +346,7 @@ async fn proxy_request(
         return proxy_websocket_request(websocket_upgrade, parts, resolved).await;
     }
 
-    proxy_http_request(api_impl, parts, body, resolved).await
+    proxy_http_request(api_impl, parts, body, resolved, operation_permit).await
 }
 
 fn strip_proxy_prefix(path: &str) -> &str {
@@ -427,6 +451,7 @@ async fn proxy_http_request(
     mut parts: http::request::Parts,
     body: Body,
     resolved: ResolvedProxyRequest,
+    operation_permit: Option<OperationPermit>,
 ) -> Response<Body> {
     let ResolvedProxyRequest {
         sandbox_id,
@@ -520,7 +545,7 @@ async fn proxy_http_request(
         }
     };
 
-    map_upstream_response(upstream_response)
+    map_upstream_response(upstream_response, operation_permit)
 }
 
 fn track_request_body_activity(body: Body) -> (Body, watch::Receiver<()>) {
@@ -1095,12 +1120,21 @@ fn remove_hop_by_hop_headers(headers: &mut HeaderMap) {
     headers.remove(HeaderName::from_static("keep-alive"));
 }
 
-fn map_upstream_response(response: Response<Incoming>) -> Response<Body> {
+fn map_upstream_response(
+    response: Response<Incoming>,
+    operation_permit: Option<OperationPermit>,
+) -> Response<Body> {
     let (mut parts, body) = response.into_parts();
     // Mirror the request-side filtering on the way back so connection-scoped
     // headers from the upstream do not leak through this proxy hop.
     remove_hop_by_hop_headers(&mut parts.headers);
-    Response::from_parts(parts, Body::new(body.map_err(axum::Error::new)))
+    let body = body.map_err(axum::Error::new).map_frame(move |frame| {
+        // Keep the admission permit alive until the streamed operation ends or
+        // the client disconnects and drops the response body.
+        let _keep_alive = &operation_permit;
+        frame
+    });
+    Response::from_parts(parts, Body::new(body))
 }
 
 async fn bridge_websocket_streams(

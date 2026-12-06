@@ -324,6 +324,22 @@ Sandbox lifecycle management.
 | `auto_resume_min_sandbox_timeout_secs` | integer | `300` | When a data-plane request targets a non-running sandbox, automatically resume it (if auto-resume is enabled) and refresh its timeout for no-less than this duration |
 | `persisted_sandbox_store_path` | string | `"$AENV_HOME/persisted-sandboxes"` | Directory for persisted sandbox state |
 
+## `[operation_scheduler]`
+
+Optional host-aware admission for sandbox command execution. The scheduler is
+disabled by default and applies only to envd process-start requests. File,
+signal, input, lifecycle, health, and metrics requests are not queued.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | boolean | `false` | Enable global process-start admission and host backpressure |
+| `max_active_commands` | integer | `1` | Maximum admitted process-start operations across the node. Each sandbox is additionally limited to one active operation |
+| `queue_timeout_secs` | integer | `1740` | Maximum queue wait before returning a retryable error; `0` waits indefinitely |
+| `poll_interval_ms` | integer | `500` | Host watermark polling interval while commands are queued |
+| `min_available_memory_percent` | float | `15.0` | Minimum host memory available percentage required to admit another command |
+| `max_load_per_cpu` | float | `2.0` | Maximum host one-minute load average per available CPU |
+| `max_pressure_some_percent` | float | `50.0` | Maximum CPU, memory, or IO PSI `some avg10` pressure before admission pauses |
+
 ## `[pool]`
 
 Shared process-wide warm-pool defaults used by network slots, block devices, and pre-spawned Firecracker processes. Pools prewarm to the low watermark, then grow the refill target geometrically toward the high watermark when real acquisitions drain the pool.

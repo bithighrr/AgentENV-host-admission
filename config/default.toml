@@ -227,6 +227,23 @@ auto_resume_min_sandbox_timeout_secs = 300
 # Durable paused-sandbox metadata restored after a server restart.
 # persisted_sandbox_store_path = "$AENV_HOME/persisted-sandboxes"
 
+[operation_scheduler]
+# Experimental host-aware admission for envd process-start operations. Disabled
+# by default so existing API behavior is unchanged.
+enabled = false
+# One active command limits host contention while sandboxes remain resident.
+# A sandbox is additionally limited to one active process-start operation.
+max_active_commands = 1
+# Return a retryable error after this queue wait. Set to 0 to wait indefinitely.
+queue_timeout_secs = 1740
+poll_interval_ms = 500
+# Stop admitting new commands below this host-available-memory percentage.
+min_available_memory_percent = 15.0
+# Stop admitting new commands above this one-minute load average per host CPU.
+max_load_per_cpu = 2.0
+# Stop admitting new commands when CPU, memory, or IO PSI `some avg10` exceeds 50%.
+max_pressure_some_percent = 50.0
+
 [snapshot]
 # Node-local cache for snapshot artifacts.
 # local_cache_path = "$AENV_HOME/snapshot-local-cache"

@@ -116,6 +116,8 @@ pub struct AppConfig {
     #[config(nested)]
     pub orchestrator: OrchestratorConfig,
     #[config(nested)]
+    pub operation_scheduler: OperationSchedulerConfig,
+    #[config(nested)]
     pub snapshot: SnapshotConfig,
     #[config(nested)]
     pub ublk: UblkTomlConfig,
@@ -692,6 +694,37 @@ pub struct OrchestratorConfig {
         parse_env = parse_required_path
     )]
     pub persisted_sandbox_store_path: PathBuf,
+}
+
+#[derive(Debug, Clone, Config)]
+pub struct OperationSchedulerConfig {
+    /// Gate envd process-start requests on host capacity and resource watermarks.
+    #[config(default = false, env = "AENV_OPERATION_SCHEDULER_ENABLED")]
+    pub enabled: bool,
+    /// Maximum number of sandbox process-start operations admitted at once.
+    #[config(default = 1u32, env = "AENV_OPERATION_SCHEDULER_MAX_ACTIVE_COMMANDS")]
+    pub max_active_commands: u32,
+    /// Maximum queue wait. Zero waits without a deadline.
+    #[config(default = 1740u64, env = "AENV_OPERATION_SCHEDULER_QUEUE_TIMEOUT_SECS")]
+    pub queue_timeout_secs: u64,
+    /// Host watermark polling interval while an operation is queued.
+    #[config(default = 500u64, env = "AENV_OPERATION_SCHEDULER_POLL_INTERVAL_MS")]
+    pub poll_interval_ms: u64,
+    /// Minimum host MemAvailable percentage before admitting a new operation.
+    #[config(
+        default = 15.0,
+        env = "AENV_OPERATION_SCHEDULER_MIN_MEMORY_AVAILABLE_PERCENT"
+    )]
+    pub min_available_memory_percent: f64,
+    /// Maximum host one-minute load average per available CPU.
+    #[config(default = 2.0, env = "AENV_OPERATION_SCHEDULER_MAX_LOAD_PER_CPU")]
+    pub max_load_per_cpu: f64,
+    /// Maximum CPU, memory, or IO pressure (`some avg10`) before admitting work.
+    #[config(
+        default = 50.0,
+        env = "AENV_OPERATION_SCHEDULER_MAX_PRESSURE_SOME_PERCENT"
+    )]
+    pub max_pressure_some_percent: f64,
 }
 
 /// Custom extension service integration.

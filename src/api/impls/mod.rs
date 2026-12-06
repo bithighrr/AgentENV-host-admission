@@ -19,6 +19,7 @@ use super::proxy::{build_proxy_client, ProxyClient};
 use crate::api_key::ApiKey;
 use crate::image::ImageResolver;
 use crate::observability::ObservabilityService;
+use crate::operation_scheduler::OperationScheduler;
 use crate::orchestrator::Orchestrator;
 use crate::repository::RepositoryError;
 use crate::snapshot::SnapshotManager;
@@ -59,6 +60,7 @@ pub struct ApiImpl {
     image_resolver: Arc<ImageResolver>,
     volume_manager: Arc<VolumeManager>,
     observability: Option<Arc<ObservabilityService>>,
+    operation_scheduler: Arc<OperationScheduler>,
     proxy_client: ProxyClient,
     sandbox_proxy_domains: Vec<String>,
     api_key: ApiKey,
@@ -85,6 +87,11 @@ impl ApiImpl {
             image_resolver,
             volume_manager,
             observability,
+            operation_scheduler: OperationScheduler::new(
+                crate::cfg::ConfigManager::global_config()
+                    .operation_scheduler
+                    .clone(),
+            ),
             proxy_client: build_proxy_client(),
             sandbox_proxy_domains,
             api_key,
@@ -103,6 +110,10 @@ impl ApiImpl {
 
     pub(crate) fn sandbox_proxy_domains(&self) -> &[String] {
         &self.sandbox_proxy_domains
+    }
+
+    pub(crate) fn operation_scheduler(&self) -> &Arc<OperationScheduler> {
+        &self.operation_scheduler
     }
 
     pub(crate) fn image_resolver(&self) -> Arc<ImageResolver> {
